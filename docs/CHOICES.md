@@ -173,15 +173,41 @@ Requires calibration for each camera but produces more accurate business metrics
 
 ---
 
+## Decision 4: SQLite (`api/events.db`) + In-Memory Caching over Raw JSONL Reads
+
+### Problem
+
+Re-reading and normalizing `api/events.jsonl` from disk on every concurrent dashboard request caused high memory spikes on 512 MB cloud containers and $O(N)$ deduplication scans.
+
+### Options Considered
+
+1. Raw JSONL file reads on every request
+2. SQLite (`api/events.db`, WAL mode) + `(mtime, size)` in-memory cache
+3. External PostgreSQL + Redis
+
+### Choice Made
+
+SQLite, paired with `(mtime, size)` in-memory caching in `IntelligenceStore`.
+
+### Reasoning
+
+* Zero external infrastructure required (uses Python's built-in `sqlite3`)
+* $O(1)$ `event_id` deduplication via `PRIMARY KEY`
+* Eliminates redundant file parsing across parallel dashboard API calls
+* Keeps `api/events.jsonl` in sync for easy inspection and test replay
+
+### Trade-Off
+
+Single-node local disk persistence (not horizontally shared across multiple API replicas), which can be swapped for PostgreSQL + Kafka behind `IntelligenceStore` when scaling to many stores.
+
+---
+
 ## What I Would Improve With More Time
 
-* Move from JSONL file storage to a database if concurrency or retention grows
-* Cross-camera re-identification
-* Staff classification model
-* Queue depth estimation
-* Real-time event streaming with Kafka
-* PostgreSQL deployment
-* Dashboard visualizations
-* Automated zone discovery
+* Migrate from single-node SQLite (`api/events.db`) to PostgreSQL/TimescaleDB + Kafka if multi-instance concurrency or long-term retention grows
+* Run `ReIDManager` (`osnet_x1_0`) on batched GPU workers in place of CPU HSV histograms for cross-camera re-identification
+* Train a lightweight staff classification model using behavioral weak labels
+* Map specific billing sub-zones (`POS_1`, `POS_2`) to POS terminal IDs
+* Build a UI-based camera calibration tool for automated zone onboarding
 
 These improvements would increase production readiness while preserving the existing architecture.

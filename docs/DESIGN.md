@@ -117,33 +117,32 @@ FastAPI was selected because:
 
 ## Storage Layer
 
-The current implementation uses a file-backed JSONL event store.
+The system uses **SQLite (`api/events.db`, WAL mode)** as its primary event store, paired with `api/events.jsonl` as a human-readable event log and seed source.
 
 Reasons:
 
-* Lightweight
-* No external setup
-* Sufficient for challenge scale
-* Easy Docker integration
-* Easy to replay events for testing and analytics recomputation
+* Zero external setup (Python built-in `sqlite3`)
+* $O(1)$ deduplication via `event_id` `PRIMARY KEY`
+* Low memory footprint with `(mtime, size)` in-memory caching for concurrent dashboard requests
+* Easy Docker integration and deterministic event replay via `api/events.jsonl`
 
-Events are validated and appended to `api/events.jsonl`, which becomes the source of truth for analytics calculations.
+On startup or when `api/events.jsonl` changes, `IntelligenceStore` automatically seeds/syncs normalized events into `api/events.db`. New batches ingested via `POST /events/ingest` are validated, deduplicated, and persisted to both `api/events.db` and `api/events.jsonl`.
 
 The API also supports ingesting the repository's event file directly when no request body is provided.
 
 ---
 
-## Metrics Engine
+## Metrics Engine & POS Correlation
 
 The metrics engine computes:
 
-* Unique visitors
-* Conversion rate
-* Average dwell time
-* Queue depth
-* Abandonment rate
+* Unique visitors (excluding staff)
+* Conversion rate & abandonment rate (via POS correlation against `data/bills/bills.csv` within a 0–300s window after `BILLING` queue join, synthesizing `QUEUE_COMPLETED` and `QUEUE_ABANDONED` events)
+* Average dwell time (`avg_dwell_seconds` and `avg_dwell_by_zone`)
+* Queue depth and current/peak occupancy
+* Hourly visitor/purchase trends, zone-to-zone flow graphs, and JSON/CSV exports
 
-Metrics are calculated from stored events rather than cached values to ensure consistency.
+Metrics are calculated from stored events rather than stale pre-aggregated counters to ensure consistency.
 
 ---
 
@@ -238,11 +237,11 @@ The implementation also adds staff classification heuristics so staff are not co
 
 Signals currently used include:
 
-* Black-uniform detection on the person bounding box
-* Repeated presence across cameras and zones
-* Billing-area dwell behavior
+* Store-specific uniform detection (`pipeline/uniform.py`): black uniform in Store 1, and dark-pink upper body with non-pink lower body in Store 2 (rejecting pink dresses)
+* Repeated presence across cameras and zones (`>= 2` cameras and `>= 2` zones within `<= 90s`)
+* Billing-area dwell behavior (`>= 60s`)
 
-Staff events are excluded from visitor counts, funnel stages, and zone analytics.
+Staff status is propagated per `(store_id, visitor_id)` in `IntelligenceStore`, and staff events are excluded from visitor counts, funnel stages, and zone analytics.
 
 ---
 
