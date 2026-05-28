@@ -692,21 +692,30 @@ class IntelligenceStore:
         normalized_events: list[dict[str, Any]] = []
         errors: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
-
-        existing_ids: set[str] = set()
-        if not skip_existing_ids:
-            self._ensure_db()
-            with self._connect_db() as conn:
-                existing_ids = {
-                    row[0] for row in conn.execute("SELECT event_id FROM events")
-                }
+        candidates: list[tuple[int, dict[str, Any]]] = []
 
         for index, raw_event in enumerate(raw_events):
             event, error = _normalize_event(raw_event)
             if error is not None or event is None:
                 errors.append({"index": index, "reason": error or "invalid event"})
                 continue
+            candidates.append((index, event))
 
+        existing_ids: set[str] = set()
+        if not skip_existing_ids and candidates:
+            self._ensure_db()
+            candidate_ids = list({str(event["event_id"]) for _, event in candidates})
+            placeholders = ",".join("?" for _ in candidate_ids)
+            with self._connect_db() as conn:
+                existing_ids = {
+                    row[0]
+                    for row in conn.execute(
+                        f"SELECT event_id FROM events WHERE event_id IN ({placeholders})",
+                        candidate_ids,
+                    )
+                }
+
+        for index, event in candidates:
             event_id = str(event["event_id"])
             if event_id in existing_ids or event_id in seen_ids:
                 errors.append(
