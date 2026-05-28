@@ -6,14 +6,14 @@ Store Intelligence is a computer-vision analytics workspace that turns CCTV foot
 The system has two main parts:
 
 1. A detection and tracking pipeline that reads camera video, tracks people, and writes JSONL events.
-2. A FastAPI intelligence service that ingests those events and computes metrics, funnels, heatmaps, anomalies, and health data.
+2. A FastAPI intelligence service backed by **SQLite (`api/events.db`)** that ingests and deduplicates events (from `api/events.jsonl`) and computes metrics, funnels, heatmaps, anomalies, and health data.
 
 ## Project Layout
 
 - `pipeline/` detection, tracking, event generation, and staff filtering logic
 - `app/` canonical FastAPI app and shared service wrappers
-- `api/` compatibility shim, intelligence store, and local `events.jsonl`
-- `docs/` design notes and engineering decisions
+- `api/` intelligence store (`intelligence.py`), SQLite database (`events.db`), event log (`events.jsonl`), and compatibility shims
+- `docs/` design notes, engineering decisions, and interview guides
 - `tests/` smoke and analytics tests
 
 ## Requirements
@@ -82,10 +82,15 @@ Invoke-RestMethod -Method Post `
 ## Available API Endpoints
 
 - `POST /events/ingest`
+- `GET /stores`
 - `GET /stores/{store_id}/metrics`
 - `GET /stores/{store_id}/funnel`
 - `GET /stores/{store_id}/heatmap`
 - `GET /stores/{store_id}/anomalies`
+- `GET /stores/{store_id}/hourly`
+- `GET /stores/{store_id}/zone-flow`
+- `GET /stores/{store_id}/export` (`?format=json|csv`)
+- `GET /events/recent`
 - `GET /health`
 - `GET /store-summary`
 - `GET /analytics`
@@ -103,9 +108,9 @@ Invoke-RestMethod -Method Post `
 
 ## Notes
 
-- `api/events.jsonl` is the local event log and source of truth for analytics.
+- `api/events.db` is the primary SQLite event store ( updated on `POST /events/ingest` alongside `api/events.jsonl`).
 - `app` is the canonical application package.
-- `api` is kept for backward compatibility.
+- `api` is kept for storage, analytics, and backward compatibility.
 - Design details and trade-offs are documented in `docs/DESIGN.md` and `docs/CHOICES.md`.
 
 ## Quick Verification
