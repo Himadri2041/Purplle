@@ -10,20 +10,13 @@ The system has two main parts:
 
 ## CCTV Detection & Tracking Previews
 
-### Store 1 Entry Boundary (`CAM3`)
-![Store 1 Entry Detection](images/entry_store1.png)
+| Store 1 Entry (`CAM3`) | Store 2 Entry (`CAM_ENTRY1` / `CAM_ENTRY2`) |
+| :---: | :---: |
+| <img src="images/entry_store1.png" alt="Store 1 Entry Detection" width="420" /> | <img src="images/entry_strore2.png" alt="Store 2 Entry Detection" width="420" /> |
 
-### Store 2 Entry Box (`CAM_ENTRY1` / `CAM_ENTRY2`)
-![Store 2 Entry Detection](images/entry_strore2.png)
-
-### Zone Tracking (`SKINCARE` / `MAKEUP`)
-![Zone Detection](images/zones.png)
-
-### Billing Queue Tracking (`BILLING`)
-![Billing Queue Detection](images/billing.png)
-
-### Staff Uniform Filtering
-![Staff Uniform Detection](images/staff.png)
+| Billing Queue Tracking (`BILLING`) | Staff Uniform Filtering |
+| :---: | :---: |
+| <img src="images/billing.png" alt="Billing Queue Detection" width="420" /> | <img src="images/staff.png" alt="Staff Uniform Detection" width="420" /> |
 
 ## Project Layout
 
