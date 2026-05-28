@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections import defaultdict
 from dataclasses import asdict, dataclass, fields as dataclass_fields
 from datetime import datetime, timedelta
@@ -247,12 +248,14 @@ class SessionSummary:
 
 
 class IntelligenceStore:
-    def __init__(self, events_file: Path = EVENTS_FILE):
+    def __init__(self, events_file: Path = EVENTS_FILE, db_file: Path | None = None):
         self.events_file = events_file
+        self._custom_db_file = db_file
         self._lock = Lock()
-        self._raw_cache_key: tuple[int, int] | None = None
+        self._synced_jsonl_state: tuple[str, int, int] | None = None
+        self._raw_cache_key: tuple[str, int, int] | None = None
         self._raw_cache_events: list[dict[str, Any]] = []
-        self._loaded_cache_key: tuple[int, int] | None = None
+        self._loaded_cache_key: tuple[str, int, int] | None = None
         self._loaded_cache_events: list[dict[str, Any]] = []
 
         # POS transactions files
@@ -260,11 +263,83 @@ class IntelligenceStore:
         self.bills_file_primary = workspace_dir / "data" / "bills" / "bills.csv"
         self.bills_file_secondary = workspace_dir / "data" / "bills" / "bills.csv.csv"
 
-    def _file_cache_key(self) -> tuple[int, int] | None:
+    @property
+    def db_file(self) -> Path:
+        if self._custom_db_file is not None:
+            return self._custom_db_file
+        return self.events_file.with_suffix(".db")
+
+    def _connect_db(self) -> sqlite3.Connection:
+        db_path = self.db_file
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(db_path), timeout=10.0)
+        conn.execute("PRAGMA journal_mode=WAL")
+        return conn
+
+    def _jsonl_state(self) -> tuple[str, int, int] | None:
         if not self.events_file.exists():
             return None
         stat = self.events_file.stat()
-        return (stat.st_mtime_ns, stat.st_size)
+        return (str(self.events_file.resolve()), stat.st_mtime_ns, stat.st_size)
+
+    def _ensure_db(self) -> None:
+        jsonl_state = self._jsonl_state()
+        with self._lock:
+            if jsonl_state is not None and jsonl_state == self._synced_jsonl_state and self.db_file.exists():
+                return
+            with self._connect_db() as conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS events (
+                        event_id TEXT PRIMARY KEY,
+                        store_id TEXT NOT NULL,
+                        timestamp TEXT NOT NULL,
+                        payload TEXT NOT NULL
+                    )
+                    """
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_events_store_ts ON events(store_id, timestamp)"
+                )
+                if jsonl_state is not None and jsonl_state != self._synced_jsonl_state:
+                    rows_to_insert = []
+                    with self.events_file.open("r", encoding="utf-8") as handle:
+                        for line in handle:
+                            line = line.strip()
+                            if not line:
+                                continue
+                            try:
+                                payload = json.loads(line)
+                            except json.JSONDecodeError:
+                                continue
+                            if isinstance(payload, dict):
+                                event, _ = _normalize_event(payload)
+                                if event is not None:
+                                    rows_to_insert.append(
+                                        (
+                                            str(event["event_id"]),
+                                            str(event["store_id"]),
+                                            str(event["timestamp"]),
+                                            json.dumps(event),
+                                        )
+                                    )
+                    conn.execute("DELETE FROM events")
+                    if rows_to_insert:
+                        conn.executemany(
+                            "INSERT OR IGNORE INTO events (event_id, store_id, timestamp, payload) VALUES (?, ?, ?, ?)",
+                            rows_to_insert,
+                        )
+                    self._raw_cache_key = None
+                    self._loaded_cache_key = None
+                conn.commit()
+            self._synced_jsonl_state = jsonl_state
+
+    def _file_cache_key(self) -> tuple[str, int, int] | None:
+        target = self.db_file if self.db_file.exists() else self.events_file
+        if not target.exists():
+            return None
+        stat = target.stat()
+        return (str(target.resolve()), stat.st_mtime_ns, stat.st_size)
 
     def _load_pos_transactions(self) -> list[dict[str, Any]]:
         transactions = []
@@ -477,30 +552,23 @@ class IntelligenceStore:
         return all_events
 
     def _read_all_events(self) -> list[dict[str, Any]]:
-        if not self.events_file.exists():
+        if not self.db_file.exists() and not self.events_file.exists():
             return []
 
+        self._ensure_db()
         cache_key = self._file_cache_key()
         with self._lock:
             if cache_key is not None and cache_key == self._raw_cache_key:
                 return self._raw_cache_events
 
             events: list[dict[str, Any]] = []
-            with self.events_file.open("r", encoding="utf-8") as handle:
-                for line in handle:
-                    line = line.strip()
-                    if not line:
-                        continue
-
+            with self._connect_db() as conn:
+                cursor = conn.execute("SELECT payload FROM events ORDER BY timestamp ASC")
+                for (payload_str,) in cursor:
                     try:
-                        payload = json.loads(line)
+                        events.append(json.loads(payload_str))
                     except json.JSONDecodeError:
                         continue
-
-                    if isinstance(payload, dict):
-                        event, error = _normalize_event(payload)
-                        if event is not None:
-                            events.append(event)
 
             self._raw_cache_key = cache_key
             self._raw_cache_events = events
@@ -627,12 +695,11 @@ class IntelligenceStore:
 
         existing_ids: set[str] = set()
         if not skip_existing_ids:
-            existing_events = self._read_all_events()
-            existing_ids = {
-                str(event.get("event_id"))
-                for event in existing_events
-                if event.get("event_id")
-            }
+            self._ensure_db()
+            with self._connect_db() as conn:
+                existing_ids = {
+                    row[0] for row in conn.execute("SELECT event_id FROM events")
+                }
 
         for index, raw_event in enumerate(raw_events):
             event, error = _normalize_event(raw_event)
@@ -651,10 +718,28 @@ class IntelligenceStore:
             normalized_events.append(event)
 
         if normalized_events and persist:
+            self._ensure_db()
             with self._lock:
+                with self._connect_db() as conn:
+                    conn.executemany(
+                        "INSERT OR IGNORE INTO events (event_id, store_id, timestamp, payload) VALUES (?, ?, ?, ?)",
+                        [
+                            (
+                                str(event["event_id"]),
+                                str(event["store_id"]),
+                                str(event["timestamp"]),
+                                json.dumps(event),
+                            )
+                            for event in normalized_events
+                        ],
+                    )
+                    conn.commit()
                 with self.events_file.open("a", encoding="utf-8") as handle:
                     for event in normalized_events:
                         handle.write(json.dumps(event) + "\n")
+                self._synced_jsonl_state = self._jsonl_state()
+                self._raw_cache_key = None
+                self._loaded_cache_key = None
 
         store_ids = sorted(
             {
