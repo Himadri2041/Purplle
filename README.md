@@ -8,6 +8,23 @@ The system has two main parts:
 1. A detection and tracking pipeline that reads camera video, tracks people, and writes JSONL events.
 2. A FastAPI intelligence service backed by **SQLite (`api/events.db`)** that ingests and deduplicates events (from `api/events.jsonl`) and computes metrics, funnels, heatmaps, anomalies, and health data.
 
+## CCTV Detection & Tracking Previews
+
+### Store 1 Entry Boundary (`CAM3`)
+![Store 1 Entry Detection](images/entry_store1.png)
+
+### Store 2 Entry Box (`CAM_ENTRY1` / `CAM_ENTRY2`)
+![Store 2 Entry Detection](images/entry_strore2.png)
+
+### Zone Tracking (`SKINCARE` / `MAKEUP`)
+![Zone Detection](images/zones.png)
+
+### Billing Queue Tracking (`BILLING`)
+![Billing Queue Detection](images/billing.png)
+
+### Staff Uniform Filtering
+![Staff Uniform Detection](images/staff.png)
+
 ## Project Layout
 
 - `pipeline/` detection, tracking, event generation, and staff filtering logic
