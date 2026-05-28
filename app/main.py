@@ -258,7 +258,7 @@ def store_export(store_id: str, format: str = "json"):
             writer.writerow([
                 zid,
                 zdata.get("visit_count", 0),
-                zdata.get("avg_dwell_seconds", 0.0),
+                zdata.get("avg_dwell_seconds", round(zdata.get("avg_dwell_ms", 0.0) / 1000.0, 2)),
             ])
 
         return Response(

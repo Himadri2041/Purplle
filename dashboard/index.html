@@ -945,7 +945,8 @@
             let html = "";
             entries.forEach(([zoneId, info]) => {
                 const visits = info.visit_count || 0;
-                const dwell = (info.avg_dwell_seconds || 0).toFixed(1);
+                const dwellSec = info.avg_dwell_seconds != null ? info.avg_dwell_seconds : ((info.avg_dwell_ms || 0) / 1000);
+                const dwell = dwellSec.toFixed(1);
                 html += `
                     <div class="zone-card">
                         <div class="zone-card-name">${zoneId}</div>

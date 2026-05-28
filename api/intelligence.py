@@ -250,11 +250,21 @@ class IntelligenceStore:
     def __init__(self, events_file: Path = EVENTS_FILE):
         self.events_file = events_file
         self._lock = Lock()
+        self._raw_cache_key: tuple[int, int] | None = None
+        self._raw_cache_events: list[dict[str, Any]] = []
+        self._loaded_cache_key: tuple[int, int] | None = None
+        self._loaded_cache_events: list[dict[str, Any]] = []
 
         # POS transactions files
         workspace_dir = Path(__file__).resolve().parents[1]
         self.bills_file_primary = workspace_dir / "data" / "bills" / "bills.csv"
         self.bills_file_secondary = workspace_dir / "data" / "bills" / "bills.csv.csv"
+
+    def _file_cache_key(self) -> tuple[int, int] | None:
+        if not self.events_file.exists():
+            return None
+        stat = self.events_file.stat()
+        return (stat.st_mtime_ns, stat.st_size)
 
     def _load_pos_transactions(self) -> list[dict[str, Any]]:
         transactions = []
@@ -467,33 +477,48 @@ class IntelligenceStore:
         return all_events
 
     def _read_all_events(self) -> list[dict[str, Any]]:
-        events: list[dict[str, Any]] = []
-
         if not self.events_file.exists():
+            return []
+
+        cache_key = self._file_cache_key()
+        with self._lock:
+            if cache_key is not None and cache_key == self._raw_cache_key:
+                return self._raw_cache_events
+
+            events: list[dict[str, Any]] = []
+            with self.events_file.open("r", encoding="utf-8") as handle:
+                for line in handle:
+                    line = line.strip()
+                    if not line:
+                        continue
+
+                    try:
+                        payload = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+
+                    if isinstance(payload, dict):
+                        event, error = _normalize_event(payload)
+                        if event is not None:
+                            events.append(event)
+
+            self._raw_cache_key = cache_key
+            self._raw_cache_events = events
             return events
-
-        with self.events_file.open("r", encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-
-                try:
-                    payload = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-
-                if isinstance(payload, dict):
-                    event, error = _normalize_event(payload)
-                    if event is not None:
-                        events.append(event)
-
-        return events
 
     def load_events(self, store_id: str | None = None) -> list[dict[str, Any]]:
         if store_id is not None:
             store_id = normalize_store_id(store_id)
-        events = self._read_all_events()
+
+        cache_key = self._file_cache_key()
+        with self._lock:
+            if cache_key is not None and cache_key == self._loaded_cache_key:
+                cached = self._loaded_cache_events
+                if store_id is None:
+                    return cached
+                return [event for event in cached if str(event.get("store_id")) == store_id]
+
+        events = [dict(ev) for ev in self._read_all_events()]
         
         # Resolve track_id (TRK_xxx) to entry id_token using demographics and temporal matching
         entries_by_store = defaultdict(list)
@@ -555,20 +580,25 @@ class IntelligenceStore:
                 if key in track_mapping:
                     ev["visitor_id"] = track_mapping[key]
                     
-        # Identify staff visitors and propagate staff status to all their events
-        staff_visitors = set()
+        # Identify staff visitors per store and propagate staff status to all their events
+        staff_visitors: set[tuple[str, str]] = set()
         for ev in events:
             if _is_staff(ev):
+                sid = str(ev.get("store_id") or "")
                 vid = ev.get("visitor_id")
                 if vid:
-                    staff_visitors.add(str(vid))
-                    
+                    staff_visitors.add((sid, str(vid)))
+
         for ev in events:
+            sid = str(ev.get("store_id") or "")
             vid = ev.get("visitor_id")
-            if vid and str(vid) in staff_visitors:
+            if vid and (sid, str(vid)) in staff_visitors:
                 ev["is_staff"] = True
                     
         events = self._correlate_pos(events)
+        with self._lock:
+            self._loaded_cache_key = cache_key
+            self._loaded_cache_events = events
         if store_id is None:
             return events
         return [event for event in events if str(event.get("store_id")) == store_id]
@@ -815,6 +845,8 @@ class IntelligenceStore:
                 "unique_visitors": 0,
                 "conversion_rate": 0.0,
                 "avg_dwell_by_zone": {},
+                "avg_dwell_seconds": 0.0,
+                "staff_sessions": 0,
                 "queue_depth": 0,
                 "abandonment_rate": 0.0,
                 "current_occupancy": 0,
@@ -865,12 +897,25 @@ class IntelligenceStore:
         occupancy = len(active_visitors_in_store)
 
         avg_dwell_by_zone = {}
+        all_dwell_values = []
         for zone in all_zones:
             values = dwell_by_zone.get(zone, [])
             if values:
                 avg_dwell_by_zone[zone] = round(sum(values) / len(values), 2)
+                all_dwell_values.extend(values)
             else:
                 avg_dwell_by_zone[zone] = 0.0
+
+        avg_dwell_seconds = (
+            round((sum(all_dwell_values) / len(all_dwell_values)) / 1000.0, 2)
+            if all_dwell_values
+            else 0.0
+        )
+        staff_visitor_ids = {
+            str(ev.get("visitor_id"))
+            for ev in events
+            if _is_staff(ev) and ev.get("visitor_id")
+        }
 
         conversion_rate = (
             (len(purchase_sessions) / len(entry_sessions)) * 100.0
@@ -893,6 +938,8 @@ class IntelligenceStore:
             "exits": exit_counts,
             "conversion_rate": round(conversion_rate, 2),
             "avg_dwell_by_zone": avg_dwell_by_zone,
+            "avg_dwell_seconds": avg_dwell_seconds,
+            "staff_sessions": len(staff_visitor_ids),
             "queue_depth": queue_depth,
             "abandonment_rate": round(abandonment_rate, 2),
             "current_occupancy": occupancy,
