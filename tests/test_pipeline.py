@@ -1,4 +1,5 @@
-# Prompt Block: pipeline smoke test
+# PROMPT: Generate a smoke test for the pipeline event emitter that writes a dataclass Event to a JSONL file.
+# CHANGES MADE: Added explicit Event dataclass instantiation and validated file existence and event_id presence.
 
 from dataclasses import asdict
 

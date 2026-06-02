@@ -22,7 +22,7 @@ ANOMALY_LOOKBACK_DAYS = 7
 ENTRY_EVENTS = {"ENTRY", "ZONE_ENTER"}
 EXIT_EVENTS = {"EXIT", "ZONE_EXIT"}
 PURCHASE_EVENTS = {"PURCHASE", "CHECKOUT", "SALE_COMPLETE"}
-BILLING_EVENTS = {"BILLING_QUEUE", "QUEUE_ENTER"}
+BILLING_EVENTS = {"BILLING_QUEUE", "QUEUE_ENTER", "QUEUE_COMPLETED", "QUEUE_ABANDONED"}
 
 REQUIRED_EVENT_FIELDS = tuple(field.name for field in dataclass_fields(Event))
 
@@ -32,7 +32,10 @@ def _parse_timestamp(value: Any) -> datetime | None:
         return None
 
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt.tzinfo is not None:
+            dt = dt.replace(tzinfo=None)
+        return dt
     except ValueError:
         return None
 
@@ -48,6 +51,8 @@ def _is_staff(event: dict[str, Any]) -> bool:
 def _is_purchase(event: dict[str, Any]) -> bool:
     event_type = _event_type(event)
     if event_type in PURCHASE_EVENTS:
+        return True
+    if event_type == "QUEUE_COMPLETED" and not event.get("abandoned"):
         return True
 
     metadata = event.get("metadata") or {}
@@ -89,37 +94,138 @@ def _safe_int(value: Any, default: int = 0) -> int:
         return default
 
 
+def normalize_store_id(sid: str) -> str:
+    if not isinstance(sid, str):
+        return sid
+    sid_clean = sid.strip().upper()
+    if sid_clean == "ST1008" or sid_clean == "STORE_1008" or sid_clean == "STORE_002":
+        return "STORE_002"
+    if sid_clean == "ST1001" or sid_clean == "STORE_1001" or sid_clean == "STORE_001":
+        return "STORE_001"
+    return sid_clean
+
 def _normalize_event(raw_event: Any) -> tuple[dict[str, Any] | None, str | None]:
     if not isinstance(raw_event, dict):
         return None, "event must be a JSON object"
 
+    mapped = dict(raw_event)
+
+    # 1. Map event_id
+    if "event_id" not in mapped:
+        if "queue_event_id" in mapped:
+            mapped["event_id"] = str(mapped["queue_event_id"])
+        else:
+            import uuid
+            mapped["event_id"] = str(uuid.uuid4())
+
+    # 2. Map store_id
+    if "store_id" not in mapped and "store_code" in mapped:
+        mapped["store_id"] = mapped["store_code"]
+    
+    if "store_id" in mapped:
+        mapped["store_id"] = normalize_store_id(str(mapped["store_id"]))
+
+    # 3. Map visitor_id
+    if "visitor_id" not in mapped:
+        if "id_token" in mapped:
+            mapped["visitor_id"] = str(mapped["id_token"])
+        elif "track_id" in mapped:
+            mapped["visitor_id"] = f"TRK_{mapped['track_id']}"
+        else:
+            mapped["visitor_id"] = "UNKNOWN"
+
+    # 4. Map event_type
+    if "event_type" in mapped:
+        et = str(mapped["event_type"]).strip().upper()
+        if et == "ENTRY":
+            mapped["event_type"] = "ENTRY"
+        elif et == "EXIT":
+            mapped["event_type"] = "EXIT"
+        elif et == "ZONE_ENTERED":
+            mapped["event_type"] = "ZONE_ENTER"
+        elif et == "ZONE_EXITED":
+            mapped["event_type"] = "ZONE_EXIT"
+        elif et == "QUEUE_COMPLETED":
+            mapped["event_type"] = "QUEUE_COMPLETED"
+        elif et == "QUEUE_ABANDONED":
+            mapped["event_type"] = "QUEUE_ABANDONED"
+        else:
+            mapped["event_type"] = et
+
+    # 5. Map timestamp
+    if "timestamp" not in mapped:
+        if "event_timestamp" in mapped:
+            mapped["timestamp"] = mapped["event_timestamp"]
+        elif "event_time" in mapped:
+            mapped["timestamp"] = mapped["event_time"]
+        elif "queue_exit_ts" in mapped:
+            mapped["timestamp"] = mapped["queue_exit_ts"]
+        elif "queue_join_ts" in mapped:
+            mapped["timestamp"] = mapped["queue_join_ts"]
+
+    # 6. Map dwell_ms
+    if "dwell_ms" not in mapped:
+        if "wait_seconds" in mapped:
+            mapped["dwell_ms"] = _safe_int(mapped["wait_seconds"]) * 1000
+        else:
+            mapped["dwell_ms"] = 0
+
+    # 7. Map is_staff / confidence
+    if "is_staff" not in mapped:
+        mapped["is_staff"] = False
+    else:
+        mapped["is_staff"] = bool(mapped["is_staff"])
+
+    if "confidence" not in mapped:
+        mapped["confidence"] = 1.0
+
+    # 8. Map zone_id
+    if "zone_id" not in mapped or mapped["zone_id"] is None:
+        et = mapped.get("event_type")
+        if et == "ENTRY":
+            mapped["zone_id"] = "ENTRY"
+        elif et == "EXIT":
+            mapped["zone_id"] = "EXIT"
+        else:
+            mapped["zone_id"] = None
+
     missing_fields = [
-        field for field in REQUIRED_EVENT_FIELDS if field not in raw_event
+        field for field in REQUIRED_EVENT_FIELDS if field not in mapped
     ]
     if missing_fields:
         return None, f"missing required field(s): {', '.join(missing_fields)}"
 
-    timestamp = _parse_timestamp(raw_event.get("timestamp"))
+    timestamp = _parse_timestamp(mapped.get("timestamp"))
     if timestamp is None:
         return None, "invalid timestamp"
 
     event = Event(
-        event_id=str(raw_event["event_id"]),
-        store_id=str(raw_event["store_id"]),
-        camera_id=str(raw_event["camera_id"]),
-        visitor_id=str(raw_event["visitor_id"]),
-        event_type=str(raw_event["event_type"]),
-        timestamp=str(raw_event["timestamp"]),
-        zone_id=raw_event.get("zone_id"),
-        dwell_ms=_safe_int(raw_event.get("dwell_ms", 0), 0),
-        is_staff=bool(raw_event.get("is_staff", False)),
-        confidence=_safe_float(raw_event.get("confidence", 0.0), 0.0),
+        event_id=str(mapped["event_id"]),
+        store_id=str(mapped["store_id"]),
+        camera_id=str(mapped["camera_id"]),
+        visitor_id=str(mapped["visitor_id"]),
+        event_type=str(mapped["event_type"]),
+        timestamp=str(mapped["timestamp"]),
+        zone_id=mapped.get("zone_id"),
+        dwell_ms=_safe_int(mapped.get("dwell_ms", 0), 0),
+        is_staff=bool(mapped.get("is_staff", False)),
+        confidence=_safe_float(mapped.get("confidence", 0.0), 0.0),
     )
     normalized = asdict(event)
-    if raw_event.get("metadata") is not None:
-        normalized["metadata"] = raw_event["metadata"]
-    else:
-        normalized["metadata"] = {}
+    
+    normalized["metadata"] = {}
+    for k, v in raw_event.items():
+        if k not in REQUIRED_EVENT_FIELDS:
+            if k == "metadata" and isinstance(v, dict):
+                normalized["metadata"].update(v)
+            else:
+                normalized[k] = v
+                normalized["metadata"][k] = v
+            
+    for k, v in mapped.items():
+        if k not in normalized:
+            normalized[k] = v
+
     return normalized, None
 
 
@@ -145,6 +251,221 @@ class IntelligenceStore:
         self.events_file = events_file
         self._lock = Lock()
 
+        # POS transactions files
+        workspace_dir = Path(__file__).resolve().parents[1]
+        self.bills_file_primary = workspace_dir / "data" / "bills" / "bills.csv"
+        self.bills_file_secondary = workspace_dir / "data" / "bills" / "bills.csv.csv"
+
+    def _load_pos_transactions(self) -> list[dict[str, Any]]:
+        transactions = []
+        path = self.bills_file_primary
+        if not path.exists():
+            path = self.bills_file_secondary
+        if not path.exists():
+            return transactions
+
+        import csv
+        try:
+            with path.open("r", encoding="utf-8") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    try:
+                        date_str = row["order_date"].strip()
+                        time_str = row["order_time"].strip()
+                        store_id = row["store_id"].strip()
+                        amount = float(row["total_amount"].strip())
+
+                        dt_str = f"{date_str} {time_str}"
+                        dt = None
+                        for fmt in ("%d-%m-%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%m-%d-%Y %H:%M:%S"):
+                            try:
+                                dt = datetime.strptime(dt_str, fmt)
+                                break
+                            except ValueError:
+                                continue
+
+                        if dt is None:
+                            continue
+
+                        transactions.append({
+                            "store_id": store_id,
+                            "timestamp": dt,
+                            "amount": amount,
+                            "order_id": row["order_id"].strip(),
+                        })
+                    except Exception:
+                        continue
+        except Exception:
+            pass
+        return transactions
+
+    def _correlate_pos(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        # Load transactions
+        txs = self._load_pos_transactions()
+        if not txs:
+            return events
+
+        # Group transactions by store (and map ST1008 to STORE_002)
+        txs_by_store = defaultdict(list)
+        for tx in txs:
+            store_id = tx["store_id"]
+            if store_id == "ST1008":
+                store_id = "STORE_002"
+            txs_by_store[store_id].append(tx)
+
+        # Sort transactions by timestamp for chronological processing
+        for store_id in txs_by_store:
+            txs_by_store[store_id].sort(key=lambda x: x["timestamp"])
+
+        # Group events by (store_id, visitor_id) to reconstruct sessions
+        visitor_events = defaultdict(list)
+        for event in events:
+            store_id = str(event.get("store_id") or "")
+            visitor_id = str(event.get("visitor_id") or "")
+            if store_id and visitor_id:
+                visitor_events[(store_id, visitor_id)].append(event)
+
+        injected_events = []
+        used_tx_ids = set()
+
+        for (store_id, visitor_id), v_evs in visitor_events.items():
+            # Skip staff visitors
+            if any(_is_staff(e) for e in v_evs):
+                continue
+
+            # Sort events by timestamp
+            v_evs.sort(key=lambda e: _parse_timestamp(e.get("timestamp")) or datetime.min)
+
+            # Split into sessions based on timeout
+            sessions = []
+            current_session = []
+            for event in v_evs:
+                ts = _parse_timestamp(event.get("timestamp"))
+                if not ts:
+                    continue
+                if not current_session:
+                    current_session.append(event)
+                else:
+                    prev_ts = _parse_timestamp(current_session[-1].get("timestamp"))
+                    if prev_ts and (ts - prev_ts) > SESSION_TIMEOUT:
+                        sessions.append(current_session)
+                        current_session = [event]
+                    else:
+                        current_session.append(event)
+            if current_session:
+                sessions.append(current_session)
+
+            # Correlate each session
+            for session in sessions:
+                # Find if they entered the billing zone
+                billing_enter = None
+                billing_exit = None
+                last_event = session[-1]
+
+                for event in session:
+                    ev_type = _event_type(event)
+                    zone_id = str(event.get("zone_id") or "").upper()
+
+                    if ev_type == "ZONE_ENTER" and (zone_id == "BILLING" or zone_id == "BILLING_QUEUE"):
+                        billing_enter = event
+                    elif ev_type == "ZONE_EXIT" and (zone_id == "BILLING" or zone_id == "BILLING_QUEUE"):
+                        billing_exit = event
+
+                if billing_enter:
+                    t_join = _parse_timestamp(billing_enter.get("timestamp"))
+                    if not t_join:
+                        continue
+
+                    t_exit = _parse_timestamp(billing_exit.get("timestamp")) if billing_exit else None
+                    if not t_exit:
+                        t_exit = _parse_timestamp(last_event.get("timestamp")) or t_join
+
+                    # Look for matching POS transaction
+                    matched_tx = None
+                    store_txs = txs_by_store.get(store_id, [])
+                    for tx in store_txs:
+                        if tx["order_id"] in used_tx_ids:
+                            continue
+                        diff_sec = (tx["timestamp"] - t_join).total_seconds()
+                        if 0 <= diff_sec <= 300:
+                            matched_tx = tx
+                            break
+
+                    if matched_tx:
+                        used_tx_ids.add(matched_tx["order_id"])
+                        purchase_time_str = matched_tx["timestamp"].isoformat() + "Z"
+                        wait_sec = int((matched_tx["timestamp"] - t_join).total_seconds())
+                        
+                        purchase_event = {
+                            "event_id": f"purchase-{matched_tx['order_id']}",
+                            "queue_event_id": f"purchase-{matched_tx['order_id']}",
+                            "store_id": store_id,
+                            "camera_id": billing_enter.get("camera_id"),
+                            "visitor_id": visitor_id,
+                            "event_type": "QUEUE_COMPLETED",
+                            "timestamp": purchase_time_str,
+                            "zone_id": billing_enter.get("zone_id", "BILLING"),
+                            "dwell_ms": wait_sec * 1000,
+                            "is_staff": False,
+                            "confidence": 1.0,
+                            "track_id": billing_enter.get("track_id", 101),
+                            "zone_name": billing_enter.get("zone_name", "Billing Counter Queue"),
+                            "zone_type": "BILLING",
+                            "is_revenue_zone": "Yes",
+                            "queue_join_ts": t_join.isoformat() + "Z",
+                            "queue_served_ts": (t_join + timedelta(seconds=min(5, wait_sec))).isoformat() + "Z",
+                            "queue_exit_ts": purchase_time_str,
+                            "wait_seconds": wait_sec,
+                            "queue_position_at_join": 2,
+                            "abandoned": False,
+                            "zone_hotspot_x": billing_enter.get("zone_hotspot_x", 600.0),
+                            "zone_hotspot_y": billing_enter.get("zone_hotspot_y", 200.0),
+                            "gender": billing_enter.get("gender", "F"),
+                            "age": billing_enter.get("age", 28),
+                            "age_bucket": billing_enter.get("age_bucket", "25-34"),
+                            "metadata": {
+                                "transaction_id": matched_tx["order_id"],
+                                "amount": matched_tx["amount"]
+                            }
+                        }
+                        injected_events.append(purchase_event)
+                    else:
+                        wait_sec = int((t_exit - t_join).total_seconds())
+                        abandon_event = {
+                            "event_id": f"abandon-{visitor_id}-{billing_enter.get('event_id')}",
+                            "queue_event_id": f"abandon-{visitor_id}-{billing_enter.get('event_id')}",
+                            "store_id": store_id,
+                            "camera_id": billing_enter.get("camera_id"),
+                            "visitor_id": visitor_id,
+                            "event_type": "QUEUE_ABANDONED",
+                            "timestamp": t_exit.isoformat() + "Z",
+                            "zone_id": billing_enter.get("zone_id", "BILLING"),
+                            "dwell_ms": wait_sec * 1000,
+                            "is_staff": False,
+                            "confidence": 1.0,
+                            "track_id": billing_enter.get("track_id", 101),
+                            "zone_name": billing_enter.get("zone_name", "Billing Counter Queue"),
+                            "zone_type": "BILLING",
+                            "is_revenue_zone": "Yes",
+                            "queue_join_ts": t_join.isoformat() + "Z",
+                            "queue_served_ts": None,
+                            "queue_exit_ts": t_exit.isoformat() + "Z",
+                            "wait_seconds": wait_sec,
+                            "queue_position_at_join": 2,
+                            "abandoned": True,
+                            "zone_hotspot_x": billing_enter.get("zone_hotspot_x", 600.0),
+                            "zone_hotspot_y": billing_enter.get("zone_hotspot_y", 200.0),
+                            "gender": billing_enter.get("gender", "F"),
+                            "age": billing_enter.get("age", 28),
+                            "age_bucket": billing_enter.get("age_bucket", "25-34"),
+                            "metadata": {}
+                        }
+                        injected_events.append(abandon_event)
+
+        all_events = events + injected_events
+        all_events.sort(key=lambda e: _parse_timestamp(e.get("timestamp")) or datetime.min)
+        return all_events
+
     def _read_all_events(self) -> list[dict[str, Any]]:
         events: list[dict[str, Any]] = []
 
@@ -163,12 +484,91 @@ class IntelligenceStore:
                     continue
 
                 if isinstance(payload, dict):
-                    events.append(payload)
+                    event, error = _normalize_event(payload)
+                    if event is not None:
+                        events.append(event)
 
         return events
 
     def load_events(self, store_id: str | None = None) -> list[dict[str, Any]]:
+        if store_id is not None:
+            store_id = normalize_store_id(store_id)
         events = self._read_all_events()
+        
+        # Resolve track_id (TRK_xxx) to entry id_token using demographics and temporal matching
+        entries_by_store = defaultdict(list)
+        for ev in events:
+            if ev.get("event_type") == "ENTRY" and not ev.get("visitor_id", "").startswith("TRK_"):
+                sid = ev.get("store_id")
+                entries_by_store[sid].append(ev)
+                
+        for sid in entries_by_store:
+            entries_by_store[sid].sort(key=lambda x: _parse_timestamp(x.get("timestamp")) or datetime.min)
+            
+        track_mapping = {}
+        for ev in events:
+            vid = ev.get("visitor_id", "")
+            if vid.startswith("TRK_"):
+                sid = ev.get("store_id")
+                track_id = vid[4:]
+                key = (sid, track_id)
+                if key in track_mapping:
+                    continue
+                    
+                ev_ts = _parse_timestamp(ev.get("timestamp"))
+                if not ev_ts:
+                    continue
+                    
+                gender = ev.get("gender") or ev.get("gender_pred")
+                age = _safe_int(ev.get("age") or ev.get("age_pred"))
+                
+                best_match = None
+                min_time_diff = float("inf")
+                
+                for entry in entries_by_store.get(sid, []):
+                    entry_ts = _parse_timestamp(entry.get("timestamp"))
+                    if not entry_ts or (entry_ts - ev_ts).total_seconds() > 10:
+                        continue
+                        
+                    e_gender = entry.get("gender") or entry.get("gender_pred")
+                    e_age = _safe_int(entry.get("age") or entry.get("age_pred"))
+                    
+                    if gender and e_gender and gender.upper() != e_gender.upper():
+                        continue
+                    if age and e_age and abs(age - e_age) > 2:
+                        continue
+                        
+                    diff = abs((ev_ts - entry_ts).total_seconds())
+                    if diff < min_time_diff:
+                        min_time_diff = diff
+                        best_match = entry
+                        
+                if best_match:
+                    track_mapping[key] = best_match["visitor_id"]
+                    
+        for ev in events:
+            vid = ev.get("visitor_id", "")
+            if vid.startswith("TRK_"):
+                sid = ev.get("store_id")
+                track_id = vid[4:]
+                key = (sid, track_id)
+                if key in track_mapping:
+                    ev["visitor_id"] = track_mapping[key]
+                    
+        # Identify staff visitors and propagate staff status to all their events
+        staff_visitors = set()
+        for ev in events:
+            if _is_staff(ev):
+                vid = ev.get("visitor_id")
+                if vid:
+                    staff_visitors.add(str(vid))
+                    
+        for ev in events:
+            vid = ev.get("visitor_id")
+            if vid and str(vid) in staff_visitors:
+                ev["is_staff"] = True
+                    
+        events = self._correlate_pos(events)
         if store_id is None:
             return events
         return [event for event in events if str(event.get("store_id")) == store_id]
@@ -292,6 +692,7 @@ class IntelligenceStore:
     def _window_events(
         self, store_id: str
     ) -> tuple[list[dict[str, Any]], datetime | None]:
+        store_id = normalize_store_id(store_id)
         events = self.load_events(store_id)
         parsed = [
             event
@@ -390,7 +791,7 @@ class IntelligenceStore:
             if _is_staff(event):
                 continue
 
-            if _event_type(event) != "ZONE_EXIT":
+            if _event_type(event) not in ("ZONE_EXIT", "QUEUE_COMPLETED", "QUEUE_ABANDONED"):
                 continue
 
             zone_id = event.get("zone_id")
@@ -404,6 +805,7 @@ class IntelligenceStore:
         return dwell_by_zone
 
     def metrics(self, store_id: str) -> dict[str, Any]:
+        store_id = normalize_store_id(store_id)
         events, latest_ts = self._window_events(store_id)
         if not events or latest_ts is None:
             return {
@@ -437,26 +839,38 @@ class IntelligenceStore:
         )
 
         exit_counts = 0
-        occupancy = 0
+        active_visitors_in_store = set()
         peak_occupancy = 0
+        all_zones = set()
         for event in sorted(
             events,
             key=lambda item: _parse_timestamp(item.get("timestamp")) or datetime.min,
         ):
             if _is_staff(event):
                 continue
-            if _is_entry(event):
-                occupancy += 1
-            elif _is_exit(event):
-                occupancy = max(0, occupancy - 1)
-                exit_counts += 1
-            peak_occupancy = max(peak_occupancy, occupancy)
+            visitor_id = event.get("visitor_id")
+            if visitor_id:
+                visitor_id = str(visitor_id)
+                z = event.get("zone_id")
+                if z and z not in ("ENTRY", "EXIT"):
+                    all_zones.add(str(z))
+                if _is_entry(event):
+                    active_visitors_in_store.add(visitor_id)
+                elif _event_type(event) == "EXIT":
+                    if visitor_id in active_visitors_in_store:
+                        active_visitors_in_store.remove(visitor_id)
+                        exit_counts += 1
+            peak_occupancy = max(peak_occupancy, len(active_visitors_in_store))
 
-        avg_dwell_by_zone = {
-            zone: round(sum(values) / len(values), 2)
-            for zone, values in dwell_by_zone.items()
-            if values
-        }
+        occupancy = len(active_visitors_in_store)
+
+        avg_dwell_by_zone = {}
+        for zone in all_zones:
+            values = dwell_by_zone.get(zone, [])
+            if values:
+                avg_dwell_by_zone[zone] = round(sum(values) / len(values), 2)
+            else:
+                avg_dwell_by_zone[zone] = 0.0
 
         conversion_rate = (
             (len(purchase_sessions) / len(entry_sessions)) * 100.0
@@ -488,6 +902,7 @@ class IntelligenceStore:
         }
 
     def funnel(self, store_id: str) -> dict[str, Any]:
+        store_id = normalize_store_id(store_id)
         events, latest_ts = self._window_events(store_id)
         if not events or latest_ts is None:
             return {
@@ -507,9 +922,10 @@ class IntelligenceStore:
             "has_billing_queue",
             "has_purchase",
         ]
-        stage_counts = [
-            sum(1 for session in sessions if session[flag]) for flag in stage_flags
-        ]
+        stage_counts = []
+        for flag in stage_flags:
+            unique_vids = {session["visitor_id"] for session in sessions if session[flag]}
+            stage_counts.append(len(unique_vids))
 
         stages: list[dict[str, Any]] = []
         for index, stage_name in enumerate(stage_names):
@@ -531,6 +947,7 @@ class IntelligenceStore:
         }
 
     def heatmap(self, store_id: str) -> dict[str, Any]:
+        store_id = normalize_store_id(store_id)
         events, latest_ts = self._window_events(store_id)
         if not events or latest_ts is None:
             return {
@@ -608,6 +1025,7 @@ class IntelligenceStore:
         }
 
     def anomalies(self, store_id: str) -> dict[str, Any]:
+        store_id = normalize_store_id(store_id)
         events = self.load_events(store_id)
         parsed_events = [
             event
@@ -758,6 +1176,129 @@ class IntelligenceStore:
 
         return {"store_id": store_id, "anomalies": anomalies}
 
+    def list_stores(self) -> list[str]:
+        events = self._read_all_events()
+        stores = set()
+        for ev in events:
+            sid = ev.get("store_id") or ev.get("store_code")
+            if sid:
+                stores.add(normalize_store_id(str(sid)))
+        return sorted(stores) if stores else ["STORE_001", "STORE_002"]
+
+    def hourly(self, store_id: str) -> dict[str, Any]:
+        events = self.load_events(store_id)
+        hourly_counts: dict[int, dict[str, int]] = {
+            h: {"hour": h, "visitors": 0, "entries": 0, "exits": 0, "zone_visits": 0, "purchases": 0}
+            for h in range(24)
+        }
+        
+        seen_visitors_by_hour: dict[int, set[str]] = defaultdict(set)
+        
+        for ev in events:
+            ts = _parse_timestamp(ev.get("timestamp"))
+            if not ts:
+                continue
+            h = ts.hour
+            et = _event_type(ev)
+            vid = ev.get("visitor_id")
+            
+            if vid and not _is_staff(ev):
+                seen_visitors_by_hour[h].add(vid)
+                
+            if et == "ENTRY":
+                hourly_counts[h]["entries"] += 1
+            elif et == "EXIT":
+                hourly_counts[h]["exits"] += 1
+            elif et in {"ZONE_ENTER", "ZONE_EXIT"}:
+                hourly_counts[h]["zone_visits"] += 1
+            elif _is_purchase(ev):
+                hourly_counts[h]["purchases"] += 1
+
+        for h, vset in seen_visitors_by_hour.items():
+            hourly_counts[h]["visitors"] = len(vset)
+
+        # Filter to active window or return all 24 hours
+        active_hours = [item for item in hourly_counts.values() if item["visitors"] > 0 or item["entries"] > 0 or item["zone_visits"] > 0]
+        if not active_hours:
+            active_hours = list(hourly_counts.values())
+
+        return {
+            "store_id": store_id,
+            "hourly_data": active_hours,
+            "peak_hour": max(hourly_counts.values(), key=lambda x: x["visitors"])["hour"] if hourly_counts else 12,
+        }
+
+    def zone_flow(self, store_id: str) -> dict[str, Any]:
+        events = self.load_events(store_id)
+        visitor_paths: dict[str, list[tuple[datetime, str]]] = defaultdict(list)
+        
+        for ev in events:
+            if _is_staff(ev):
+                continue
+            ts = _parse_timestamp(ev.get("timestamp"))
+            if not ts:
+                continue
+            vid = ev.get("visitor_id")
+            if not vid:
+                continue
+                
+            et = _event_type(ev)
+            zone = ev.get("zone_id")
+            if _is_entry(ev) and not zone:
+                zone = "ENTRY"
+            elif _is_exit(ev) and not zone:
+                zone = "EXIT"
+            elif _is_purchase(ev) and not zone:
+                zone = "PURCHASE"
+            elif _is_billing_queue(ev) and not zone:
+                zone = "BILLING"
+                
+            if zone:
+                visitor_paths[vid].append((ts, str(zone).upper()))
+
+        transitions: dict[tuple[str, str], int] = defaultdict(int)
+        for vid, path in visitor_paths.items():
+            path.sort(key=lambda x: x[0])
+            # Deduplicate consecutive identical zones
+            collapsed = []
+            for _, z in path:
+                if not collapsed or collapsed[-1] != z:
+                    collapsed.append(z)
+            for i in range(len(collapsed) - 1):
+                from_z, to_z = collapsed[i], collapsed[i + 1]
+                transitions[(from_z, to_z)] += 1
+
+        flow_nodes = set()
+        flow_links = []
+        for (src, dst), count in transitions.items():
+            flow_nodes.add(src)
+            flow_nodes.add(dst)
+            flow_links.append({"source": src, "target": dst, "value": count})
+
+        flow_links.sort(key=lambda x: x["value"], reverse=True)
+        return {
+            "store_id": store_id,
+            "nodes": [{"name": n} for n in sorted(flow_nodes)],
+            "links": flow_links,
+        }
+
+    def export_summary(self, store_id: str) -> dict[str, Any]:
+        metrics = self.metrics(store_id)
+        funnel = self.funnel(store_id)
+        heatmap = self.heatmap(store_id)
+        anomalies = self.anomalies(store_id)
+        events = self.load_events(store_id)
+        
+        return {
+            "store_id": store_id,
+            "generated_at": datetime.now().isoformat() + "Z",
+            "metrics": metrics,
+            "funnel": funnel,
+            "heatmap": heatmap,
+            "anomalies": anomalies,
+            "total_events_count": len(events),
+        }
+
     def health(self) -> dict[str, Any]:
         events = self._read_all_events()
         parsed_events = [
@@ -795,3 +1336,4 @@ class IntelligenceStore:
 
 
 STORE = IntelligenceStore()
+

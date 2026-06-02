@@ -8,6 +8,12 @@ EVENTS_FILE = os.path.join(BASE_DIR, "events.jsonl")
 
 
 def load_events():
+    try:
+        from api.intelligence import IntelligenceStore
+        return IntelligenceStore().load_events()
+    except Exception:
+        pass
+
     events = []
 
     if not os.path.exists(EVENTS_FILE):

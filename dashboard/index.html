@@ -1,0 +1,1161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Purplle — Store Intelligence Dashboard</title>
+    <meta name="description" content="Next-Generation Retail Vision Analytics & Store Intelligence Platform">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg-base: #06040d;
+            --bg-card: rgba(18, 12, 38, 0.75);
+            --bg-card-hover: rgba(28, 20, 58, 0.88);
+            --border-subtle: rgba(139, 92, 246, 0.18);
+            --border-glow: rgba(168, 85, 247, 0.4);
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --text-dim: #64748b;
+            
+            --accent-purple: #9333ea;
+            --accent-violet: #7c3aed;
+            --accent-fuchsia: #d946ef;
+            --accent-cyan: #06b6d4;
+            --accent-emerald: #10b981;
+            --accent-amber: #f59e0b;
+            --accent-rose: #f43f5e;
+            
+            --glow-purple: 0 0 25px rgba(147, 51, 234, 0.35);
+            --glow-cyan: 0 0 20px rgba(6, 182, 212, 0.35);
+            --glow-emerald: 0 0 20px rgba(16, 185, 129, 0.35);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        code, pre, .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        body {
+            background: radial-gradient(circle at 10% 0%, #15082e 0%, #06040d 60%, #020108 100%);
+            color: var(--text-main);
+            min-height: 100vh;
+            padding: 20px 28px;
+            overflow-x: hidden;
+        }
+
+        /* Glassmorphism Containers */
+        .glass-panel {
+            background: var(--bg-card);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--border-subtle);
+            border-radius: 16px;
+            padding: 22px;
+            position: relative;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+        }
+
+        .glass-panel:hover {
+            border-color: var(--border-glow);
+            box-shadow: 0 12px 35px rgba(124, 58, 237, 0.12);
+        }
+
+        /* Top Header */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 16px;
+            margin-bottom: 24px;
+            padding: 16px 24px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+        }
+
+        .brand-container {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .brand-logo {
+            width: 44px;
+            height: 44px;
+            background: linear-gradient(135deg, #a855f7 0%, #06b6d4 100%);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 22px;
+            font-weight: 900;
+            color: #fff;
+            box-shadow: var(--glow-purple);
+        }
+
+        .brand-title h1 {
+            font-size: 20px;
+            font-weight: 800;
+            letter-spacing: -0.5px;
+            background: linear-gradient(90deg, #ffffff 0%, #cbd5e1 50%, #c084fc 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .brand-title p {
+            font-size: 12px;
+            color: var(--text-muted);
+            font-weight: 400;
+        }
+
+        .controls-group {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .status-pill {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 14px;
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #34d399;
+        }
+
+        .status-pulse {
+            width: 8px;
+            height: 8px;
+            background-color: #10b981;
+            border-radius: 50%;
+            box-shadow: 0 0 10px #10b981;
+            animation: pulse-ring 1.8s infinite;
+        }
+
+        @keyframes pulse-ring {
+            0% { transform: scale(0.9); opacity: 0.8; }
+            50% { transform: scale(1.4); opacity: 1; }
+            100% { transform: scale(0.9); opacity: 0.8; }
+        }
+
+        select, button {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-subtle);
+            color: var(--text-main);
+            padding: 8px 14px;
+            border-radius: 10px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            outline: none;
+        }
+
+        select option {
+            background: #0f0a24;
+            color: #fff;
+        }
+
+        select:hover, select:focus, button:hover {
+            background: rgba(255, 255, 255, 0.1);
+            border-color: var(--accent-fuchsia);
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent-violet) 0%, var(--accent-fuchsia) 100%);
+            border: none;
+            color: white;
+            font-weight: 600;
+            box-shadow: var(--glow-purple);
+        }
+
+        .btn-primary:hover {
+            opacity: 0.92;
+            transform: translateY(-1px);
+        }
+
+        /* Grid Layouts */
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 18px;
+            margin-bottom: 24px;
+        }
+
+        .metric-card {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .metric-card .label {
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            color: var(--text-muted);
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .metric-card .value {
+            font-size: 32px;
+            font-weight: 800;
+            color: #fff;
+            letter-spacing: -1px;
+            margin-bottom: 6px;
+        }
+
+        .metric-card .sub-caption {
+            font-size: 12px;
+            color: var(--text-dim);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .metric-progress {
+            width: 100%;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 10px;
+        }
+
+        .metric-progress-bar {
+            height: 100%;
+            background: linear-gradient(90deg, var(--accent-violet), var(--accent-cyan));
+            border-radius: 4px;
+            width: 0%;
+            transition: width 0.8s ease;
+        }
+
+        /* Two Column Content */
+        .content-row-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 24px;
+        }
+
+        @media (max-width: 1024px) {
+            .content-row-2 {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .section-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 18px;
+        }
+
+        .section-header h2 {
+            font-size: 16px;
+            font-weight: 700;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .badge-pill {
+            font-size: 11px;
+            font-weight: 600;
+            padding: 3px 8px;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.08);
+            color: var(--text-muted);
+        }
+
+        /* Funnel Steps */
+        .funnel-container {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .funnel-step {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            border-radius: 12px;
+            padding: 14px 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .funnel-step:hover {
+            background: rgba(255, 255, 255, 0.05);
+            border-color: var(--border-glow);
+        }
+
+        .funnel-step-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .funnel-step-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: #fff;
+        }
+
+        .funnel-step-count {
+            font-size: 16px;
+            font-weight: 800;
+            color: var(--accent-cyan);
+        }
+
+        .funnel-step-bar-bg {
+            width: 100%;
+            height: 8px;
+            background: rgba(255, 255, 255, 0.06);
+            border-radius: 6px;
+            overflow: hidden;
+        }
+
+        .funnel-step-bar {
+            height: 100%;
+            background: linear-gradient(90deg, var(--accent-fuchsia), var(--accent-cyan));
+            border-radius: 6px;
+            width: 0%;
+            transition: width 0.7s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .funnel-step-meta {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            color: var(--text-dim);
+        }
+
+        /* Zone Cards Heatmap */
+        .zones-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+            gap: 12px;
+        }
+
+        .zone-card {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            border-radius: 12px;
+            padding: 14px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .zone-card:hover {
+            transform: translateY(-2px);
+            border-color: var(--accent-violet);
+        }
+
+        .zone-card-name {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--text-main);
+            margin-bottom: 6px;
+        }
+
+        .zone-card-visits {
+            font-size: 20px;
+            font-weight: 800;
+            color: var(--accent-fuchsia);
+        }
+
+        .zone-card-dwell {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+
+        /* Anomalies List */
+        .anomalies-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            max-height: 320px;
+            overflow-y: auto;
+        }
+
+        .anomaly-item {
+            padding: 12px 16px;
+            border-radius: 10px;
+            border-left: 4px solid var(--accent-amber);
+            background: rgba(245, 158, 11, 0.06);
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .anomaly-item.critical {
+            border-left-color: var(--accent-rose);
+            background: rgba(244, 63, 94, 0.08);
+        }
+
+        .anomaly-item.info {
+            border-left-color: var(--accent-cyan);
+            background: rgba(6, 182, 212, 0.06);
+        }
+
+        .anomaly-title-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .anomaly-type {
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #fff;
+        }
+
+        .anomaly-badge {
+            font-size: 10px;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 6px;
+        }
+
+        .anomaly-badge.critical { background: var(--accent-rose); color: #fff; }
+        .anomaly-badge.warning { background: var(--accent-amber); color: #000; }
+        .anomaly-badge.info { background: var(--accent-cyan); color: #000; }
+
+        .anomaly-desc {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .anomaly-action {
+            font-size: 11px;
+            color: #a5b4fc;
+            font-style: italic;
+        }
+
+        /* Events Table */
+        .table-controls {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            flex-wrap: wrap;
+            margin-bottom: 14px;
+        }
+
+        .search-input {
+            flex: 1;
+            min-width: 180px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-subtle);
+            padding: 8px 14px;
+            border-radius: 10px;
+            color: #fff;
+            font-size: 13px;
+        }
+
+        .search-input:focus {
+            border-color: var(--accent-fuchsia);
+            outline: none;
+        }
+
+        .events-table-wrapper {
+            max-height: 380px;
+            overflow-y: auto;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+            text-align: left;
+        }
+
+        th {
+            background: rgba(15, 10, 35, 0.95);
+            color: var(--text-muted);
+            padding: 12px 14px;
+            position: sticky;
+            top: 0;
+            font-weight: 600;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        td {
+            padding: 10px 14px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+            color: var(--text-main);
+        }
+
+        tr:hover td {
+            background: rgba(255, 255, 255, 0.04);
+        }
+
+        .tag {
+            display: inline-block;
+            padding: 2px 7px;
+            border-radius: 6px;
+            font-size: 10px;
+            font-weight: 700;
+        }
+
+        .tag-entry { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+        .tag-exit { background: rgba(244, 63, 94, 0.2); color: #fb7185; }
+        .tag-zone { background: rgba(124, 58, 237, 0.2); color: #c084fc; }
+        .tag-queue { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+        .tag-purchase { background: rgba(6, 182, 212, 0.2); color: #38bdf8; }
+
+        /* Chart Canvas styling */
+        .chart-container {
+            position: relative;
+            height: 250px;
+            width: 100%;
+        }
+
+        /* Custom Scrollbars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.2);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Header / Navbar -->
+    <header class="glass-panel">
+        <div class="brand-container">
+            <div class="brand-logo">P</div>
+            <div class="brand-title">
+                <h1>Purplle Store Intelligence</h1>
+                <p>Real-Time Edge Computer Vision & Behavioral Retail Analytics</p>
+            </div>
+        </div>
+
+        <div class="controls-group">
+            <div class="status-pill" id="healthPill">
+                <div class="status-pulse"></div>
+                <span id="healthStatusText">SYSTEM HEALTHY</span>
+            </div>
+
+            <select id="storeSelect" onchange="switchStore()">
+                <option value="STORE_001">Store 1 (STORE_001)</option>
+                <option value="STORE_002">Store 2 (STORE_002)</option>
+                <option value="ALL">All Stores Overview</option>
+            </select>
+
+            <select id="refreshInterval" onchange="changeRefreshInterval()">
+                <option value="5000">Auto: 5s</option>
+                <option value="10000" selected>Auto: 10s</option>
+                <option value="30000">Auto: 30s</option>
+                <option value="0">Auto: Off</option>
+            </select>
+
+            <button onclick="refreshDashboard()" title="Reload data">⚡ Refresh</button>
+            <button class="btn-primary" onclick="exportData('csv')" title="Download CSV report">📥 Export CSV</button>
+        </div>
+    </header>
+
+    <!-- Top KPI Cards Grid -->
+    <div class="metrics-grid">
+        <div class="glass-panel metric-card">
+            <div class="label">
+                <span>Unique Visitors</span>
+                <span>👥</span>
+            </div>
+            <div class="value" id="valVisitors">--</div>
+            <div class="sub-caption" id="subVisitors">Filtered for staff exclusion</div>
+            <div class="metric-progress">
+                <div class="metric-progress-bar" id="barVisitors" style="width: 75%;"></div>
+            </div>
+        </div>
+
+        <div class="glass-panel metric-card">
+            <div class="label">
+                <span>Conversion Rate</span>
+                <span>🎯</span>
+            </div>
+            <div class="value" id="valConversion">--%</div>
+            <div class="sub-caption" id="subConversion">Purchases / Footfall</div>
+            <div class="metric-progress">
+                <div class="metric-progress-bar" id="barConversion" style="width: 45%;"></div>
+            </div>
+        </div>
+
+        <div class="glass-panel metric-card">
+            <div class="label">
+                <span>Avg Dwell Time</span>
+                <span>⏱️</span>
+            </div>
+            <div class="value" id="valDwell">--m --s</div>
+            <div class="sub-caption" id="subDwell">Across all active aisles</div>
+            <div class="metric-progress">
+                <div class="metric-progress-bar" id="barDwell" style="width: 60%;"></div>
+            </div>
+        </div>
+
+        <div class="glass-panel metric-card">
+            <div class="label">
+                <span>Active Queue Depth</span>
+                <span>🛒</span>
+            </div>
+            <div class="value" id="valQueue">--</div>
+            <div class="sub-caption" id="subQueue">Abandonment: <span id="valAbandonment">0%</span></div>
+            <div class="metric-progress">
+                <div class="metric-progress-bar" id="barQueue" style="width: 30%;"></div>
+            </div>
+        </div>
+
+        <div class="glass-panel metric-card">
+            <div class="label">
+                <span>Peak Occupancy</span>
+                <span>🏢</span>
+            </div>
+            <div class="value" id="valPeakOccupancy">--</div>
+            <div class="sub-caption" id="subStaffSessions">Staff filtered: -- sessions</div>
+            <div class="metric-progress">
+                <div class="metric-progress-bar" id="barOccupancy" style="width: 80%;"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Middle Row: Conversion Funnel & Hourly Activity Chart -->
+    <div class="content-row-2">
+        <!-- Conversion Funnel -->
+        <div class="glass-panel">
+            <div class="section-header">
+                <h2><span>🔻</span> Retail Conversion Funnel</h2>
+                <span class="badge-pill" id="funnelStoreBadge">STORE_001</span>
+            </div>
+            <div class="funnel-container" id="funnelList">
+                <!-- Dynamically Populated -->
+            </div>
+        </div>
+
+        <!-- Hourly Trends Chart -->
+        <div class="glass-panel">
+            <div class="section-header">
+                <h2><span>📈</span> Hourly Footfall & Checkout Flow</h2>
+                <span class="badge-pill">24-Hour Profile</span>
+            </div>
+            <div class="chart-container">
+                <canvas id="hourlyChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Third Row: Zone Heatmap & Operational Anomalies Feed -->
+    <div class="content-row-2">
+        <!-- Zone Density & Heatmap -->
+        <div class="glass-panel">
+            <div class="section-header">
+                <h2><span>🗺️</span> Zone Density & Dwell Heatmap</h2>
+                <span class="badge-pill" id="totalZonesBadge">-- Zones</span>
+            </div>
+            <div class="zones-grid" id="zonesGrid">
+                <!-- Dynamically populated -->
+            </div>
+        </div>
+
+        <!-- Operational Anomaly Alert Center -->
+        <div class="glass-panel">
+            <div class="section-header">
+                <h2><span>🚨</span> Operational Anomaly Center</h2>
+                <span class="badge-pill" id="anomalyCountBadge">0 Alerts</span>
+            </div>
+            <div class="anomalies-list" id="anomaliesList">
+                <!-- Dynamically populated -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Row: Filterable Live Event Stream Inspector -->
+    <div class="glass-panel" style="margin-top: 24px;">
+        <div class="section-header">
+            <h2><span>⚡</span> Real-Time Event Stream Log</h2>
+            <span class="badge-pill" id="eventCountBadge">Last 50 Events</span>
+        </div>
+
+        <div class="table-controls">
+            <input type="text" class="search-input" id="eventSearchInput" placeholder="Filter by Visitor ID, Zone, or Camera..." oninput="filterEventsTable()">
+            
+            <select id="eventTypeFilter" onchange="filterEventsTable()">
+                <option value="ALL">All Event Types</option>
+                <option value="ENTRY">ENTRY</option>
+                <option value="ZONE_ENTER">ZONE_ENTER</option>
+                <option value="ZONE_EXIT">ZONE_EXIT</option>
+                <option value="BILLING_QUEUE">BILLING_QUEUE</option>
+                <option value="PURCHASE">PURCHASE</option>
+                <option value="EXIT">EXIT</option>
+            </select>
+        </div>
+
+        <div class="events-table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>Store</th>
+                        <th>Camera</th>
+                        <th>Visitor ID</th>
+                        <th>Event Type</th>
+                        <th>Zone</th>
+                        <th>Dwell</th>
+                        <th>Staff?</th>
+                    </tr>
+                </thead>
+                <tbody id="eventsTableBody">
+                    <!-- Dynamically populated -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Frontend Logic -->
+    <script>
+        let currentStoreId = "STORE_001";
+        let autoRefreshTimer = null;
+        let cachedRawEvents = [];
+        let hourlyChartInstance = null;
+
+        // Initialize App
+        document.addEventListener("DOMContentLoaded", () => {
+            initChart();
+            loadStoresList();
+            refreshDashboard();
+            setRefreshTimer(10000);
+        });
+
+        async function loadStoresList() {
+            try {
+                const res = await fetch("/stores");
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data.stores && data.stores.length > 0) {
+                        const select = document.getElementById("storeSelect");
+                        const current = select.value;
+                        select.innerHTML = "";
+                        data.stores.forEach(s => {
+                            const opt = document.createElement("option");
+                            opt.value = s;
+                            opt.textContent = `${s}`;
+                            select.appendChild(opt);
+                        });
+                        const allOpt = document.createElement("option");
+                        allOpt.value = "ALL";
+                        allOpt.textContent = "All Stores Overview";
+                        select.appendChild(allOpt);
+
+                        if (data.stores.includes(current) || current === "ALL") {
+                            select.value = current;
+                        } else {
+                            select.value = data.stores[0];
+                            currentStoreId = data.stores[0];
+                        }
+                    }
+                }
+            } catch (err) {
+                console.warn("Could not load dynamic stores list, using defaults.", err);
+            }
+        }
+
+        function switchStore() {
+            currentStoreId = document.getElementById("storeSelect").value;
+            document.getElementById("funnelStoreBadge").textContent = currentStoreId;
+            refreshDashboard();
+        }
+
+        function changeRefreshInterval() {
+            const ms = parseInt(document.getElementById("refreshInterval").value, 10);
+            setRefreshTimer(ms);
+        }
+
+        function setRefreshTimer(ms) {
+            if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+            if (ms > 0) {
+                autoRefreshTimer = setInterval(() => refreshDashboard(), ms);
+            }
+        }
+
+        async function refreshDashboard() {
+            const targetStore = (currentStoreId === "ALL") ? "STORE_001" : currentStoreId;
+            
+            // Parallel Fetch
+            await Promise.allSettled([
+                fetchHealth(),
+                fetchMetrics(targetStore),
+                fetchFunnel(targetStore),
+                fetchHeatmap(targetStore),
+                fetchAnomalies(targetStore),
+                fetchHourly(targetStore),
+                fetchRecentEvents()
+            ]);
+        }
+
+        async function fetchHealth() {
+            try {
+                const res = await fetch("/health");
+                if (res.ok) {
+                    const data = await res.json();
+                    const pill = document.getElementById("healthPill");
+                    const text = document.getElementById("healthStatusText");
+                    if (data.status === "healthy" && (data.warning_count || 0) === 0) {
+                        text.textContent = "SYSTEM HEALTHY";
+                        pill.style.background = "rgba(16, 185, 129, 0.1)";
+                        pill.style.color = "#34d399";
+                    } else {
+                        text.textContent = `DEGRADED (${data.warning_count} FEEDS STALE)`;
+                        pill.style.background = "rgba(244, 63, 94, 0.15)";
+                        pill.style.color = "#f43f5e";
+                    }
+                }
+            } catch (err) {
+                console.error("Health fetch failed", err);
+            }
+        }
+
+        async function fetchMetrics(storeId) {
+            try {
+                const res = await fetch(`/stores/${storeId}/metrics`);
+                if (res.ok) {
+                    const m = await res.json();
+                    document.getElementById("valVisitors").textContent = m.unique_visitors ?? 0;
+                    document.getElementById("valConversion").textContent = (m.conversion_rate != null) ? `${m.conversion_rate}%` : "0%";
+                    
+                    const avgSec = m.avg_dwell_seconds || 0;
+                    const mins = Math.floor(avgSec / 60);
+                    const secs = Math.round(avgSec % 60);
+                    document.getElementById("valDwell").textContent = `${mins}m ${secs}s`;
+
+                    document.getElementById("valQueue").textContent = m.queue_depth ?? 0;
+                    document.getElementById("valAbandonment").textContent = `${m.abandonment_rate ?? 0}%`;
+                    document.getElementById("valPeakOccupancy").textContent = m.peak_occupancy ?? 0;
+                    document.getElementById("subStaffSessions").textContent = `Staff filtered: ${m.staff_sessions ?? 0} sessions`;
+
+                    // Animate bars
+                    document.getElementById("barVisitors").style.width = `${Math.min(100, (m.unique_visitors || 0) * 10)}%`;
+                    document.getElementById("barConversion").style.width = `${Math.min(100, m.conversion_rate || 0)}%`;
+                    document.getElementById("barDwell").style.width = `${Math.min(100, (avgSec / 180) * 100)}%`;
+                    document.getElementById("barQueue").style.width = `${Math.min(100, (m.queue_depth || 0) * 20)}%`;
+                    document.getElementById("barOccupancy").style.width = `${Math.min(100, (m.peak_occupancy || 0) * 10)}%`;
+                }
+            } catch (err) {
+                console.error("Metrics fetch failed", err);
+            }
+        }
+
+        async function fetchFunnel(storeId) {
+            try {
+                const res = await fetch(`/stores/${storeId}/funnel`);
+                if (res.ok) {
+                    const funnel = await res.json();
+                    renderFunnel(funnel.stages || []);
+                }
+            } catch (err) {
+                console.error("Funnel fetch failed", err);
+            }
+        }
+
+        function renderFunnel(stages) {
+            const container = document.getElementById("funnelList");
+            if (!stages || stages.length === 0) {
+                container.innerHTML = `<div style="color: var(--text-dim); text-align: center; padding: 20px;">No funnel data recorded yet.</div>`;
+                return;
+            }
+
+            const maxCount = Math.max(...stages.map(s => s.count || 0), 1);
+            let html = "";
+
+            stages.forEach((stage, idx) => {
+                const pctOfMax = Math.round(((stage.count || 0) / maxCount) * 100);
+                const convRate = stage.conversion_rate_pct != null ? `${stage.conversion_rate_pct}%` : "--";
+                const dropOff = stage.drop_off_pct != null ? `${stage.drop_off_pct}%` : "0%";
+
+                html += `
+                    <div class="funnel-step">
+                        <div class="funnel-step-header">
+                            <span class="funnel-step-title">${idx + 1}. ${stage.stage}</span>
+                            <span class="funnel-step-count">${stage.count}</span>
+                        </div>
+                        <div class="funnel-step-bar-bg">
+                            <div class="funnel-step-bar" style="width: ${pctOfMax}%;"></div>
+                        </div>
+                        <div class="funnel-step-meta">
+                            <span>Step Conversion: <strong style="color: #cbd5e1;">${convRate}</strong></span>
+                            <span>Drop-off: <strong style="color: #f43f5e;">${dropOff}</strong></span>
+                        </div>
+                    </div>
+                `;
+            });
+            container.innerHTML = html;
+        }
+
+        async function fetchHeatmap(storeId) {
+            try {
+                const res = await fetch(`/stores/${storeId}/heatmap`);
+                if (res.ok) {
+                    const data = await res.json();
+                    renderZones(data.zones || {});
+                }
+            } catch (err) {
+                console.error("Heatmap fetch failed", err);
+            }
+        }
+
+        function renderZones(zones) {
+            const grid = document.getElementById("zonesGrid");
+            const entries = Object.entries(zones);
+            document.getElementById("totalZonesBadge").textContent = `${entries.length} Zones`;
+
+            if (entries.length === 0) {
+                grid.innerHTML = `<div style="color: var(--text-dim); padding: 20px; grid-column: 1/-1;">No zone data available.</div>`;
+                return;
+            }
+
+            let html = "";
+            entries.forEach(([zoneId, info]) => {
+                const visits = info.visit_count || 0;
+                const dwell = (info.avg_dwell_seconds || 0).toFixed(1);
+                html += `
+                    <div class="zone-card">
+                        <div class="zone-card-name">${zoneId}</div>
+                        <div class="zone-card-visits">${visits}</div>
+                        <div class="zone-card-dwell">Avg Dwell: <strong>${dwell}s</strong></div>
+                    </div>
+                `;
+            });
+            grid.innerHTML = html;
+        }
+
+        async function fetchAnomalies(storeId) {
+            try {
+                const res = await fetch(`/stores/${storeId}/anomalies`);
+                if (res.ok) {
+                    const data = await res.json();
+                    renderAnomalies(data.anomalies || []);
+                }
+            } catch (err) {
+                console.error("Anomalies fetch failed", err);
+            }
+        }
+
+        function renderAnomalies(anomalies) {
+            const list = document.getElementById("anomaliesList");
+            document.getElementById("anomalyCountBadge").textContent = `${anomalies.length} Alerts`;
+
+            if (!anomalies || anomalies.length === 0) {
+                list.innerHTML = `
+                    <div style="text-align: center; color: #10b981; padding: 24px; font-weight: 500;">
+                        ✅ No operational anomalies detected. All store operations normal.
+                    </div>
+                `;
+                return;
+            }
+
+            let html = "";
+            anomalies.forEach(a => {
+                const sev = (a.severity || "INFO").toLowerCase();
+                const typeFormatted = (a.type || "ANOMALY").replace(/_/g, " ");
+                const desc = a.description || `Deviation detected in ${a.zone || "store"}.`;
+                const action = a.suggested_action ? `Action: ${a.suggested_action}` : "";
+
+                html += `
+                    <div class="anomaly-item ${sev}">
+                        <div class="anomaly-title-row">
+                            <span class="anomaly-type">${typeFormatted}</span>
+                            <span class="anomaly-badge ${sev}">${(a.severity || "INFO").toUpperCase()}</span>
+                        </div>
+                        <div class="anomaly-desc">${desc}</div>
+                        ${action ? `<div class="anomaly-action">${action}</div>` : ""}
+                    </div>
+                `;
+            });
+            list.innerHTML = html;
+        }
+
+        function initChart() {
+            const ctx = document.getElementById("hourlyChart").getContext("2d");
+            hourlyChartInstance = new Chart(ctx, {
+                type: "line",
+                data: {
+                    labels: ["10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00"],
+                    datasets: [
+                        {
+                            label: "Footfall (Visitors)",
+                            data: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                            borderColor: "#a855f7",
+                            backgroundColor: "rgba(168, 85, 247, 0.15)",
+                            borderWidth: 2.5,
+                            fill: true,
+                            tension: 0.35,
+                            pointRadius: 4,
+                            pointHoverRadius: 6,
+                        },
+                        {
+                            label: "Purchases",
+                            data: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                            borderColor: "#06b6d4",
+                            backgroundColor: "rgba(6, 182, 212, 0.15)",
+                            borderWidth: 2,
+                            borderDash: [4, 4],
+                            fill: false,
+                            tension: 0.35,
+                            pointRadius: 3,
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false,
+                    },
+                    plugins: {
+                        legend: {
+                            labels: { color: "#94a3b8", font: { family: 'Outfit', size: 12 } }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { color: "rgba(255, 255, 255, 0.05)" },
+                            ticks: { color: "#64748b", font: { family: 'Outfit' } }
+                        },
+                        y: {
+                            grid: { color: "rgba(255, 255, 255, 0.05)" },
+                            ticks: { color: "#64748b", font: { family: 'Outfit' }, precision: 0 }
+                        }
+                    }
+                }
+            });
+        }
+
+        async function fetchHourly(storeId) {
+            try {
+                const res = await fetch(`/stores/${storeId}/hourly`);
+                if (res.ok && hourlyChartInstance) {
+                    const data = await res.json();
+                    const hourlyData = data.hourly_data || [];
+                    if (hourlyData.length > 0) {
+                        hourlyChartInstance.data.labels = hourlyData.map(h => `${String(h.hour).padStart(2, '0')}:00`);
+                        hourlyChartInstance.data.datasets[0].data = hourlyData.map(h => h.visitors || h.entries || 0);
+                        hourlyChartInstance.data.datasets[1].data = hourlyData.map(h => h.purchases || 0);
+                        hourlyChartInstance.update();
+                    }
+                }
+            } catch (err) {
+                console.error("Hourly fetch failed", err);
+            }
+        }
+
+        async function fetchRecentEvents() {
+            try {
+                const filterStore = (currentStoreId === "ALL") ? "" : `&store_id=${currentStoreId}`;
+                const res = await fetch(`/events/recent?limit=50${filterStore}`);
+                if (res.ok) {
+                    cachedRawEvents = await res.json();
+                    renderEventsTable(cachedRawEvents);
+                }
+            } catch (err) {
+                console.error("Events fetch failed", err);
+            }
+        }
+
+        function filterEventsTable() {
+            const query = document.getElementById("eventSearchInput").value.toLowerCase().trim();
+            const typeFilter = document.getElementById("eventTypeFilter").value;
+
+            const filtered = cachedRawEvents.filter(ev => {
+                const evType = (ev.event_type || "").toUpperCase();
+                if (typeFilter !== "ALL" && evType !== typeFilter) return false;
+
+                if (!query) return true;
+                const matchVid = (ev.visitor_id || ev.id_token || "").toLowerCase().includes(query);
+                const matchZone = (ev.zone_id || ev.zone_name || "").toLowerCase().includes(query);
+                const matchCam = (ev.camera_id || "").toLowerCase().includes(query);
+                return matchVid || matchZone || matchCam;
+            });
+
+            renderEventsTable(filtered);
+        }
+
+        function renderEventsTable(events) {
+            const tbody = document.getElementById("eventsTableBody");
+            document.getElementById("eventCountBadge").textContent = `${events.length} Events`;
+
+            if (!events || events.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: var(--text-dim); padding: 24px;">No matching events found.</td></tr>`;
+                return;
+            }
+
+            let html = "";
+            events.forEach(ev => {
+                const ts = ev.timestamp || ev.event_timestamp || ev.event_time || "--";
+                const timeOnly = ts.includes("T") ? ts.split("T")[1].replace("Z", "").slice(0, 8) : ts;
+                const store = ev.store_id || ev.store_code || "--";
+                const cam = ev.camera_id || "--";
+                const vid = ev.visitor_id || ev.id_token || (ev.track_id ? `TRK_${ev.track_id}` : "--");
+                const et = (ev.event_type || "").toUpperCase();
+                const zone = ev.zone_id || ev.zone_name || "--";
+                const dwell = (ev.dwell_ms ? (ev.dwell_ms / 1000).toFixed(1) + "s" : "--");
+                const isStaff = ev.is_staff ? `<span style="color: #fb7185; font-weight: 700;">YES</span>` : `<span style="color: #64748b;">NO</span>`;
+
+                let tagClass = "tag-zone";
+                if (et === "ENTRY") tagClass = "tag-entry";
+                else if (et === "EXIT") tagClass = "tag-exit";
+                else if (et.includes("QUEUE")) tagClass = "tag-queue";
+                else if (et === "PURCHASE") tagClass = "tag-purchase";
+
+                html += `
+                    <tr>
+                        <td class="mono" style="color: var(--text-muted);">${timeOnly}</td>
+                        <td style="font-weight: 600;">${store}</td>
+                        <td class="mono" style="color: #a5b4fc;">${cam}</td>
+                        <td class="mono"><strong>${vid}</strong></td>
+                        <td><span class="tag ${tagClass}">${et}</span></td>
+                        <td>${zone}</td>
+                        <td class="mono">${dwell}</td>
+                        <td>${isStaff}</td>
+                    </tr>
+                `;
+            });
+            tbody.innerHTML = html;
+        }
+
+        function exportData(format = 'csv') {
+            const store = (currentStoreId === "ALL") ? "STORE_001" : currentStoreId;
+            window.open(`/stores/${store}/export?format=${format}`, '_blank');
+        }
+    </script>
+</body>
+</html>

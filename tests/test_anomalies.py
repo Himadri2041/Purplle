@@ -1,3 +1,6 @@
+# PROMPT: Generate a test for anomaly detection, ensuring dead zones are correctly flagged.
+# CHANGES MADE: Configured event timestamps and asserted that a dead zone anomaly type is present.
+
 from api.intelligence import IntelligenceStore
 
 

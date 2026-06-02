@@ -45,7 +45,11 @@ Start the FastAPI app with the canonical entrypoint:
 venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
-The legacy module `api.api` still works as a compatibility shim, but `app.main` is the primary entrypoint.
+Once running, the application is accessible at the following local URLs:
+- **API Root**: [http://127.0.0.1:8000/](http://127.0.0.1:8000/)
+- **Interactive Dashboard**: [http://127.0.0.1:8000/dashboard/](http://127.0.0.1:8000/dashboard/)
+- **API Documentation (Swagger UI)**: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+
 
 ## Run the Detection Pipeline
 
